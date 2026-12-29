@@ -390,7 +390,8 @@ def test_opencode_batch_command_wraps_cmd_shim_and_omits_prompt_from_argv(
     assert cmd[1].lower() == "/c"
     inner = cmd[2]
     assert "opencode.CMD run --format json" in inner
-    assert str(tmp_path) in inner
+    assert "--dir" not in inner
+    assert str(tmp_path) not in inner
     assert '<dim>' not in inner
     assert runner_opencode_mod.opencode_prompt_via_stdin(cmd) is True
 
@@ -424,6 +425,8 @@ def test_opencode_batch_command_non_windows_passes_prompt_in_argv(
 
     assert cmd[0] == "/usr/local/bin/opencode"
     assert cmd[-1] == "hello"
+    assert "--dir" not in cmd
+    assert str(tmp_path) not in cmd
     assert runner_opencode_mod.opencode_prompt_via_stdin(cmd) is False
 
 
@@ -471,3 +474,36 @@ def test_run_opencode_batch_sends_prompt_via_stdin_for_cmd_shim(tmp_path: Path) 
 
     assert code == 0
     assert captured["stdin_text"] == "test prompt"
+    assert captured["cwd"] == tmp_path
+
+
+def test_run_opencode_batch_uses_cwd_not_dir_flag(tmp_path: Path) -> None:
+    captured: dict[str, object] = {}
+
+    def _fake_attempt(**kwargs):
+        captured.update(kwargs)
+        return (
+            "ATTEMPT 1/1",
+            _ExecutionResult(code=0, stdout_text="", stderr_text=""),
+        )
+
+    with patch(
+        "desloppify.app.commands.review.runner_opencode._run_batch_attempt",
+        side_effect=_fake_attempt,
+    ):
+        runner_opencode_mod.run_opencode_batch(
+            prompt="test prompt",
+            repo_root=tmp_path,
+            output_file=tmp_path / "out.json",
+            log_file=tmp_path / "batch.log",
+            deps=orchestrator_mod.CodexBatchRunnerDeps(
+                timeout_seconds=60,
+                subprocess_run=subprocess.run,
+                timeout_error=TimeoutError,
+                safe_write_text_fn=_safe_write_text,
+                sleep_fn=lambda _seconds: None,
+            ),
+        )
+
+    assert captured["cwd"] == tmp_path
+    assert "--dir" not in captured["cmd"]

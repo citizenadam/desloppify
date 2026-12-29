@@ -74,6 +74,7 @@ def _run_via_popen(
     stall_seconds: int,
     stdin_text: str | None = None,
     stdout_text_observer: Callable[[str], None] | None = None,
+    cwd: Path | None = None,
 ) -> _ExecutionResult:
     with _managed_live_writer(state, ctx, interval):
         process_or_error = _start_runner_process(
@@ -81,6 +82,7 @@ def _run_via_popen(
             deps,
             ctx,
             stdin_pipe=stdin_text is not None,
+            cwd=cwd,
         )
         if isinstance(process_or_error, _ExecutionResult):
             return process_or_error
@@ -117,16 +119,19 @@ def _start_runner_process(
     ctx: _AttemptContext,
     *,
     stdin_pipe: bool = False,
+    cwd: Path | None = None,
 ) -> subprocess.Popen[str] | _ExecutionResult:
     try:
-        return deps.subprocess_popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            stdin=subprocess.PIPE if stdin_pipe else None,
-            text=True,
-            bufsize=1,
-        )
+        popen_kwargs: dict[str, object] = {
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "stdin": subprocess.PIPE if stdin_pipe else None,
+            "text": True,
+            "bufsize": 1,
+        }
+        if cwd is not None:
+            popen_kwargs["cwd"] = cwd
+        return deps.subprocess_popen(cmd, **popen_kwargs)
     except OSError as exc:
         return _runner_error_result(
             ctx=ctx,
@@ -288,16 +293,19 @@ def _run_via_subprocess(
     ctx: _AttemptContext,
     interval: float,
     stdin_text: str | None = None,
+    cwd: Path | None = None,
 ) -> _ExecutionResult:
     with _managed_live_writer(state, ctx, interval):
         try:
-            run_kwargs = {
+            run_kwargs: dict[str, object] = {
                 "capture_output": True,
                 "text": True,
                 "timeout": deps.timeout_seconds,
             }
             if stdin_text is not None:
                 run_kwargs["input"] = stdin_text
+            if cwd is not None:
+                run_kwargs["cwd"] = cwd
             result = deps.subprocess_run(cmd, **run_kwargs)
         except deps.timeout_error:
             return _ExecutionResult(code=124, stdout_text="", stderr_text="", timed_out=True)
@@ -371,6 +379,7 @@ def run_batch_attempt(
     stall_seconds: int,
     stdin_text: str | None = None,
     stdout_text_observer: Callable[[str], None] | None = None,
+    cwd: Path | None = None,
 ) -> tuple[str, _ExecutionResult]:
     header = f"ATTEMPT {attempt}/{max_attempts}\n$ {' '.join(cmd)}"
     started_monotonic = time.monotonic()
@@ -395,6 +404,7 @@ def run_batch_attempt(
             stall_seconds,
             stdin_text,
             stdout_text_observer,
+            cwd,
         )
     else:
         result = _run_via_subprocess(
@@ -404,6 +414,7 @@ def run_batch_attempt(
             ctx,
             live_log_interval,
             stdin_text,
+            cwd,
         )
     return header, result
 

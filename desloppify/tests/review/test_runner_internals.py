@@ -14,12 +14,19 @@ from unittest.mock import MagicMock
 
 
 from desloppify.app.commands.review.runner_process_impl.attempts import (
+    _run_via_subprocess,
+    _start_runner_process,
     handle_early_attempt_return,
     handle_failed_attempt,
     handle_successful_attempt,
     handle_timeout_or_stall,
     resolve_retry_config,
 )
+from desloppify.app.commands.review.runner_process_impl.attempts import (
+    _AttemptContext,
+    _RunnerState,
+)
+
 from desloppify.app.commands.review.runner_process_impl.io import (
     _check_stall,
     extract_text_from_opencode_json_stream,
@@ -820,3 +827,68 @@ class TestOpenCodeProvenanceSupport:
         )
 
         assert "opencode" in SUPPORTED_BLIND_REVIEW_RUNNERS
+
+
+class TestRunnerWorkingDirectory:
+    def test_run_via_subprocess_passes_cwd(self, tmp_path):
+        captured: dict[str, object] = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["kwargs"] = kwargs
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        deps = _make_deps(subprocess_run=fake_run)
+        ctx = _AttemptContext(
+            header="ATTEMPT 1/1",
+            started_at_iso="2026-01-01T00:00:00+00:00",
+            started_monotonic=0.0,
+            output_file=tmp_path / "out.json",
+            log_file=tmp_path / "batch.log",
+            log_sections=[],
+            safe_write_text_fn=lambda *_args: None,
+        )
+
+        result = _run_via_subprocess(
+            ["opencode", "run"],
+            deps,
+            _RunnerState(),
+            ctx,
+            interval=0.01,
+            cwd=tmp_path,
+        )
+
+        assert result.code == 0
+        assert captured["cmd"] == ["opencode", "run"]
+        assert captured["kwargs"]["cwd"] == tmp_path
+
+    def test_start_runner_process_passes_cwd(self, tmp_path):
+        captured: dict[str, object] = {}
+        sentinel = object()
+
+        def fake_popen(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["kwargs"] = kwargs
+            return sentinel
+
+        deps = _make_deps(subprocess_popen=fake_popen)
+        ctx = _AttemptContext(
+            header="ATTEMPT 1/1",
+            started_at_iso="2026-01-01T00:00:00+00:00",
+            started_monotonic=0.0,
+            output_file=tmp_path / "out.json",
+            log_file=tmp_path / "batch.log",
+            log_sections=[],
+            safe_write_text_fn=lambda *_args: None,
+        )
+
+        process = _start_runner_process(
+            ["opencode", "run"],
+            deps,
+            ctx,
+            cwd=tmp_path,
+        )
+
+        assert process is sentinel
+        assert captured["cmd"] == ["opencode", "run"]
+        assert captured["kwargs"]["cwd"] == tmp_path

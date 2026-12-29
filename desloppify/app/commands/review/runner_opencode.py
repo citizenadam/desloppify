@@ -49,7 +49,13 @@ def _resolve_opencode_prefix() -> tuple[list[str], bool]:
 
 
 def opencode_batch_command(*, prompt: str, repo_root: Path) -> list[str]:
-    """Build one ``opencode run`` command line for a batch prompt."""
+    """Build one ``opencode run`` command line for a batch prompt.
+
+    The repository root is set as the subprocess working directory instead of
+    passing ``--dir``: opencode v2 removed the flag, and both v1 and v2 honour
+    the child process's current directory as the project root.
+    """
+    del repo_root  # passed to the subprocess as cwd by run_opencode_batch
     prefix, prompt_via_stdin = _resolve_opencode_prefix()
     cmd = [*prefix, "run", "--format", "json"]
     model = os.environ.get("DESLOPPIFY_OPENCODE_MODEL", "").strip()
@@ -61,7 +67,6 @@ def opencode_batch_command(*, prompt: str, repo_root: Path) -> list[str]:
     attach_url = os.environ.get("DESLOPPIFY_OPENCODE_ATTACH", "").strip()
     if attach_url:
         cmd.extend(["--attach", attach_url])
-    cmd.extend(["--dir", str(repo_root)])
     if not prompt_via_stdin:
         cmd.append(prompt)
     if len(cmd) >= 3 and cmd[0].lower() == "cmd" and cmd[1].lower() == "/c":
@@ -220,6 +225,7 @@ def run_opencode_batch(
             stall_seconds=config.stall_seconds,
             stdin_text=stdin_text,
             stdout_text_observer=stdout_text_observer,
+            cwd=repo_root,
         )
         early_return = _handle_early_attempt_return(result)
         if early_return is not None:
